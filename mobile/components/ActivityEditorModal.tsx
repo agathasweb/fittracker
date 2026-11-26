@@ -94,8 +94,8 @@ export function ActivityEditorModal({ visible, user, activity, onClose, onSaved 
     } catch (e: any) {
       if (e?.code === 'NO_KEY') {
         Alert.alert(
-          'IA não configurada',
-          'Cadastre uma chave em Perfil → Inteligência Artificial.'
+          'Entre na sua conta',
+          'Entre na sua conta para usar a IA.'
         );
       } else {
         Alert.alert('IA', e?.message ?? 'Erro ao consultar a IA.');

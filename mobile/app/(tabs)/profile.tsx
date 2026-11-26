@@ -7,8 +7,6 @@ import {
   ActionSheetIOS,
   Alert,
   Image,
-  KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -20,7 +18,6 @@ import {
 } from 'react-native';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { Input } from '../../components/Input';
 import { apiBackupKey } from '../../lib/api';
 import { logout, useAuth } from '../../lib/auth';
 import { backupDisponivel, fazerBackup, restaurarBackup } from '../../lib/backup';
@@ -29,10 +26,8 @@ import { escolherEImportar } from '../../lib/importData';
 import { ageFromBirth } from '../../lib/format';
 import { usePushToken } from '../../lib/push';
 import * as ia from '../../lib/ai/providers';
-import { ProviderId, PROVIDERS, providerInfo } from '../../lib/ai/providers';
 import { updateUser } from '../../lib/repos/users';
 import { colors, radius, spacing } from '../../lib/theme';
-import { useSheetBottomPadding } from '../../lib/safeArea';
 import { ACTIVITY_LABEL, SEX_LABEL } from '../../lib/types';
 
 const AVATAR_DIR = (FileSystem.documentDirectory ?? '') + 'avatars/';
@@ -242,165 +237,53 @@ export default function ProfileScreen() {
   );
 }
 
-type IaEstado = { id: ProviderId; temChave: boolean; modelo: string | null };
-
 /**
- * Inteligência Artificial: chaves de Claude, ChatGPT, Gemini, Grok e DeepSeek; o usuário
- * escolhe qual usar. Vale para macros de preparos e calorias de cardio/musculação.
+ * Inteligência Artificial: paga em AGW pela central de IA da Agathas (sem chave no aparelho).
+ * Mostra o saldo da conta; a compra de AGW entra antes de publicar nas lojas.
  */
 function IaCard() {
-  const sheetBottom = useSheetBottomPadding();
-  const [estado, setEstado] = useState<IaEstado[] | null>(null);
-  const [ativo, setAtivo] = useState<ProviderId | null>(null);
-  const [editando, setEditando] = useState<ProviderId | null>(null);
-  const [chave, setChave] = useState('');
-  const [modelo, setModelo] = useState('');
-  const [salvando, setSalvando] = useState(false);
+  const [saldo, setSaldo] = useState<ia.SaldoAgw | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
-    const lista = await Promise.all(
-      PROVIDERS.map(async (p) => ({
-        id: p.id,
-        temChave: await ia.hasKey(p.id),
-        modelo: await ia.getCustomModel(p.id),
-      }))
-    );
-    setEstado(lista);
-    setAtivo(await ia.getActiveProvider());
+    setErro(null);
+    try {
+      setSaldo(await ia.getSaldoAgw());
+    } catch (e: any) {
+      setErro(e?.message ?? 'Não foi possível consultar o saldo.');
+    }
   }, []);
 
   useEffect(() => {
     carregar();
   }, [carregar]);
 
-  const infoDe = (id: ProviderId) => estado?.find((e) => e.id === id);
-
-  function abrirEditor(id: ProviderId) {
-    setChave('');
-    setModelo(infoDe(id)?.modelo ?? '');
-    setEditando(id);
-  }
-
-  async function escolher(id: ProviderId) {
-    if (!infoDe(id)?.temChave) {
-      abrirEditor(id); // sem chave: cadastra e já passa a usar
-      return;
-    }
-    await ia.setActiveProvider(id);
-    setAtivo(id);
-  }
-
-  async function salvar() {
-    if (!editando) return;
-    const tinha = infoDe(editando)?.temChave;
-    if (!chave.trim() && !tinha) {
-      Alert.alert('Cole a chave antes de salvar.');
-      return;
-    }
-    setSalvando(true);
-    try {
-      if (chave.trim()) await ia.setKey(editando, chave);
-      await ia.setCustomModel(editando, modelo);
-      if (!tinha) await ia.setActiveProvider(editando); // primeira chave: já usa esta IA
-      setEditando(null);
-      await carregar();
-    } finally {
-      setSalvando(false);
-    }
-  }
-
-  function remover(id: ProviderId) {
-    Alert.alert('Remover chave', `Apagar a chave do ${providerInfo(id).label} deste aparelho?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Remover',
-        style: 'destructive',
-        onPress: async () => {
-          await ia.clearKey(id);
-          setEditando(null);
-          await carregar();
-        },
-      },
-    ]);
-  }
-
-  const ed = editando ? providerInfo(editando) : null;
-
   return (
     <Card title="Inteligência Artificial">
       <Text style={styles.helperText}>
-        Escolha qual IA estima os macros dos preparos e as calorias do cardio e da musculação.
-        As chaves ficam só neste aparelho (armazenamento seguro).
+        A IA estima os macros dos preparos e as calorias do cardio e da musculação. Cada estimativa
+        custa alguns centavos de AGW (1 AGW = R$ 1,00), descontados da sua conta.
       </Text>
-      {PROVIDERS.map((p) => {
-        const e = infoDe(p.id);
-        const selecionado = ativo === p.id;
-        return (
-          <View key={p.id} style={styles.iaRow}>
-            <Pressable style={styles.iaMain} onPress={() => escolher(p.id)} hitSlop={4}>
-              <Ionicons
-                name={selecionado ? 'radio-button-on' : 'radio-button-off'}
-                size={22}
-                color={selecionado ? colors.primary : colors.textMuted}
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.iaLabel}>{p.label}</Text>
-                <Text style={[styles.iaSub, e?.temChave && { color: colors.success }]}>
-                  {e === undefined
-                    ? '…'
-                    : e.temChave
-                      ? `Chave cadastrada · ${e.modelo || p.defaultModel}`
-                      : 'Sem chave'}
-                </Text>
-              </View>
-            </Pressable>
-            <Pressable onPress={() => abrirEditor(p.id)} hitSlop={8} style={styles.iaKeyBtn}>
-              <Ionicons name="key-outline" size={19} color={colors.textMuted} />
-            </Pressable>
+      <View style={styles.iaRow}>
+        <View style={styles.iaMain}>
+          <Ionicons name="sparkles-outline" size={22} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.iaLabel}>Saldo de AGW</Text>
+            <Text style={[styles.iaSub, saldo?.ilimitada && { color: colors.success }]}>
+              {erro
+                ? erro
+                : saldo === null
+                  ? '…'
+                  : saldo.ilimitada
+                    ? 'Ilimitado'
+                    : `${saldo.saldo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} AGW`}
+            </Text>
           </View>
-        );
-      })}
-
-      <Modal visible={ed != null} animationType="slide" transparent onRequestClose={() => setEditando(null)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalBackdrop}
-        >
-          <View style={[styles.modal, { paddingBottom: sheetBottom }]}>
-            <Text style={styles.modalTitle}>{ed?.label}</Text>
-            <Text style={styles.modalSub}>Pegue em {ed?.keyHint}</Text>
-            <Input
-              label={editando && infoDe(editando)?.temChave ? 'Nova chave (vazio = manter a atual)' : 'Chave da API'}
-              value={chave}
-              onChangeText={setChave}
-              placeholder={ed?.placeholder}
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry
-            />
-            <Input
-              label="Modelo (opcional)"
-              value={modelo}
-              onChangeText={setModelo}
-              placeholder={ed?.defaultModel}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
-              <Button title="Cancelar" variant="secondary" onPress={() => setEditando(null)} style={{ flex: 1 }} />
-              <Button title="Salvar" onPress={salvar} loading={salvando} style={{ flex: 1 }} />
-            </View>
-            {editando && infoDe(editando)?.temChave && (
-              <Button
-                title="Remover chave"
-                variant="ghost"
-                onPress={() => remover(editando)}
-                style={{ marginTop: spacing.sm }}
-              />
-            )}
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        </View>
+        <Pressable onPress={carregar} hitSlop={8} style={styles.iaKeyBtn}>
+          <Ionicons name="refresh-outline" size={19} color={colors.textMuted} />
+        </Pressable>
+      </View>
     </Card>
   );
 }
@@ -665,30 +548,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  modal: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: spacing.lg,
-    paddingBottom: spacing.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  modalTitle: {
-    color: colors.text,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  modalSub: {
-    color: colors.textMuted,
-    fontSize: 12,
-    marginTop: 4,
-    marginBottom: spacing.md,
   },
 });

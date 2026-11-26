@@ -104,7 +104,7 @@ export function PreparoEditorModal({
       setFiber(toStr(m.fiber_g));
     } catch (e: any) {
       if (e?.code === 'NO_KEY') {
-        Alert.alert('IA não configurada', 'Cadastre uma chave em Perfil → Inteligência Artificial.');
+        Alert.alert('Entre na sua conta', 'Entre na sua conta para usar a IA.');
       } else {
         Alert.alert('IA', e?.message ?? 'Erro ao consultar a IA.');
       }

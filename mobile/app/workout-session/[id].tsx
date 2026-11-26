@@ -228,7 +228,7 @@ export default function WorkoutSessionScreen() {
     if (!(await hasAIKey())) {
       Alert.alert(
         'Estimar calorias',
-        'Para estimar o gasto calórico da musculação com IA, cadastre uma chave em Perfil → Inteligência Artificial. O treino foi salvo mesmo assim.',
+        'Para estimar o gasto calórico da musculação com IA, entre na sua conta. O treino foi salvo mesmo assim.',
         [{ text: 'OK', onPress: () => router.back() }]
       );
       return;

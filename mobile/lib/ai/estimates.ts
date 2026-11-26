@@ -4,7 +4,7 @@ import { AiError, callAI, hasAIKey } from './providers';
 
 /**
  * Estimativas por IA (macros de preparos/bebidas, calorias de cardio e musculação).
- * O provedor (Claude, ChatGPT, Gemini, Grok ou DeepSeek) é o escolhido no Perfil.
+ * Paga em AGW: a chamada passa pelo painel e pela central de IA do YESHUA (ver providers.ts).
  */
 export { AiError, hasAIKey };
 
