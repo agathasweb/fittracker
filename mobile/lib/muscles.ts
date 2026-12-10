@@ -64,6 +64,9 @@ const RULES: Rule[] = [
   { match: ['desenvolvimento', 'shoulder press'], primary: ['deltoids'], secondary: ['triceps', 'trapezius'] },
   { match: ['elevacao lateral', 'elevacao frontal'], primary: ['deltoids'], secondary: ['trapezius'] },
   { match: ['encolhimento'], primary: ['trapezius'], secondary: ['forearm'] },
+  // Core antes de "paralela" (tríceps): "elevação de pernas na paralela" é abdominal
+  { match: ['elevacao de pernas', 'elevacao de joelhos', 'cadeira romana', 'infra'], primary: ['abs'], secondary: ['obliques'] },
+  { match: ['lenhador', 'woodchop', 'pallof'], primary: ['obliques'], secondary: ['abs'] },
   // Braços
   { match: ['triceps', 'mergulho', 'paralela'], primary: ['triceps'], secondary: ['deltoids'] },
   { match: ['rosca martelo'], primary: ['biceps', 'forearm'] },
