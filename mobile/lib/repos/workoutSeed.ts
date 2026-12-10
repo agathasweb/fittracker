@@ -23,6 +23,8 @@ import {
  * são renomeados no lugar (`nomeAnterior`), preservando exercícios editados no aparelho; só
  * os marcados com `trocarExercicios` têm a lista refeita.
  * v5 (nov/2026): upper/lower por evidência — ver o comentário de PLANOS.
+ * v6 (dez/2026, só o Gutto): Seg Peito+Bíceps, Ter Leg frente, Qua Costas+Tríceps, Qui Leg posterior,
+ * Sex Peito+Bíceps (variação em máquinas). A versão agora é por pessoa (PLAN_VERSION).
  */
 
 type ModeloExemplo = {
@@ -37,7 +39,11 @@ type ModeloExemplo = {
   exercises: NewTemplateExercise[];
 };
 
-const PLAN_VERSION = 5;
+/** Versão do plano de cada pessoa: mudar só a de quem teve o plano alterado. */
+const PLAN_VERSION: Record<string, number> = {
+  'webmaster@agathas.com.br': 6,
+  'juliabonfimgouvea@agathas.com.br': 5,
+};
 /** Até a v2 os exercícios eram outros (afundo, stiff etc.): quem vem de lá recebe a lista nova. */
 const ULTIMA_VERSAO_COM_OUTROS_EXERCICIOS = 2;
 const versionKey = (userId: number) => `@fittracker/workout_plan_version/${userId}`;
@@ -63,71 +69,81 @@ const AQUECIMENTO_JULIA: NewTemplateExercise = {
  * grupos, versão leve (AAP/NSCA/UKSCA para adolescentes), glúteo médio 2x/semana pelo joelho.
  */
 const PLANOS: Record<string, ModeloExemplo[]> = {
-  // ── Gutto ──
+  // ── Gutto — v6 (dez/2026): divisão pedida por ele, Seg a Sex ──
   'webmaster@agathas.com.br': [
     {
-      name: 'A — Segunda · Inferior A (quadríceps)',
-      nomeAnterior: 'A — Segunda · Quadríceps, Adutores e Panturrilha',
-      nomesMaisAntigos: ['B — Terça · Quadríceps, Adutores e Panturrilha'],
+      name: 'A — Segunda · Peito e Bíceps',
+      nomeAnterior: 'B — Terça · Superior A (peito)',
+      nomesMaisAntigos: ['B — Terça · Peito, Ombro e Tríceps', 'A — Segunda · Peito, Ombro e Tríceps'],
       trocarExercicios: true,
-      notes: `Inferiores 1. Lombar sempre apoiada. ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
+      notes: `Peito e bíceps 1 — pesado nos livres. Aquecer 5 min. ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
+      exercises: [
+        { name: 'Supino reto com halteres', target_sets: 4, target_reps: '6–10', notes: 'Descer até alongar o peito. Escápulas encaixadas.' },
+        { name: 'Supino inclinado com halteres', target_sets: 3, target_reps: '8–12', notes: 'Parte superior do peito. Pode ser na máquina inclinada.' },
+        { name: 'Voador (peck deck)', target_sets: 3, target_reps: '12–15', notes: 'Abrir até alongar o peito, cotovelos levemente dobrados.' },
+        { name: 'Elevação lateral com halteres', target_sets: 3, target_reps: '12–15', notes: 'Ombro lateral. Sem balançar o tronco.' },
+        { name: 'Rosca direta barra W', target_sets: 3, target_reps: '8–12', notes: 'Sem jogar o corpo. Pode ser na polia.' },
+        { name: 'Rosca inclinada com halteres', target_sets: 3, target_reps: '10–12', notes: 'Banco a 45–60°, braços pendurados atrás do tronco.' },
+      ],
+    },
+    {
+      name: 'B — Terça · Leg frente (quadríceps)',
+      nomeAnterior: 'A — Segunda · Inferior A (quadríceps)',
+      nomesMaisAntigos: ['A — Segunda · Quadríceps, Adutores e Panturrilha', 'B — Terça · Quadríceps, Adutores e Panturrilha'],
+      trocarExercicios: true,
+      notes: `Pernas — frente. Lombar sempre apoiada. ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
       exercises: [
         { name: 'Leg press 45°', target_sets: 4, target_reps: '8–10', notes: 'Não tirar o quadril do banco na descida.' },
         { name: 'Agachamento no Smith', target_sets: 3, target_reps: '8–10', notes: 'Coluna neutra. Alternativa: hack com lombar apoiada.' },
-        { name: 'Cadeira extensora', target_sets: 3, target_reps: '12–15', notes: 'Pausa de 1 s com a perna estendida.' },
-        { name: 'Cadeira flexora', target_sets: 3, target_reps: '10–12', notes: 'Sentado: trabalha o posterior alongado.' },
-        { name: 'Cadeira adutora', target_sets: 2, target_reps: '12–15', notes: '' },
+        { name: 'Cadeira extensora', target_sets: 4, target_reps: '12–15', notes: 'Pausa de 1 s com a perna estendida.' },
+        { name: 'Cadeira adutora', target_sets: 3, target_reps: '12–15', notes: '' },
         { name: 'Panturrilha em pé (máquina)', target_sets: 3, target_reps: '10–15', notes: 'Amplitude total, pausa de 1 s embaixo.' },
         { name: 'Pallof press na polia', target_sets: 2, target_reps: '10 cada lado', notes: 'Core anti-rotação: braços estendidos, tronco não gira.' },
       ],
     },
     {
-      name: 'B — Terça · Superior A (peito)',
-      nomeAnterior: 'B — Terça · Peito, Ombro e Tríceps',
-      nomesMaisAntigos: ['A — Segunda · Peito, Ombro e Tríceps'],
+      name: 'C — Quarta · Costas e Tríceps',
+      nomeAnterior: 'D — Quinta · Superior B (costas e braços)',
+      nomesMaisAntigos: ['D — Quinta · Costas, Bíceps e Posterior de ombro', 'C — Quarta · Costas, Bíceps e Posterior de ombro'],
       trocarExercicios: true,
-      notes: `Superiores 1 — foco peito. Aquecer 5 min. ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
+      notes: `Costas e tríceps. Lombar neutra nas remadas. ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
       exercises: [
-        { name: 'Supino reto com halteres', target_sets: 4, target_reps: '6–10', notes: 'Descer até alongar o peito. Escápulas encaixadas.' },
-        { name: 'Supino inclinado com halteres', target_sets: 3, target_reps: '8–12', notes: 'Parte superior do peito. Pode ser na máquina inclinada.' },
+        { name: 'Puxada alta frente (pulldown)', target_sets: 4, target_reps: '8–12', notes: 'Puxar até o queixo. Nunca atrás da nuca.' },
         { name: 'Remada sentada máquina', target_sets: 3, target_reps: '8–12', notes: 'Tronco firme, puxar com as costas.' },
-        { name: 'Puxada alta frente (pulldown)', target_sets: 3, target_reps: '8–12', notes: 'Puxar até o queixo. Nunca atrás da nuca.' },
-        { name: 'Elevação lateral com halteres', target_sets: 3, target_reps: '12–15', notes: 'Ombro lateral. Sem balançar o tronco.' },
+        { name: 'Remada unilateral com halter', target_sets: 3, target_reps: '8–12 cada lado', notes: 'Joelho e mão apoiados no banco, lombar neutra.' },
+        { name: 'Crucifixo inverso (peck deck invertido)', target_sets: 3, target_reps: '12–15', notes: 'Posterior de ombro e postura.' },
+        { name: 'Tríceps na polia com corda', target_sets: 3, target_reps: '10–12', notes: 'Cotovelos colados ao corpo.' },
         { name: 'Tríceps francês na polia', target_sets: 3, target_reps: '10–12', notes: 'Acima da cabeça: tríceps alongado cresce mais.' },
-        { name: 'Rosca inclinada com halteres', target_sets: 3, target_reps: '10–12', notes: 'Banco a 45–60°, braços pendurados atrás do tronco.' },
       ],
     },
     {
-      name: 'C — Quarta · Inferior B (posterior e glúteo)',
-      nomeAnterior: 'C — Quarta · Posterior de coxa, Glúteo e Panturrilha',
-      nomesMaisAntigos: ['D — Quinta · Posterior de coxa, Glúteo e Panturrilha'],
+      name: 'D — Quinta · Leg posterior (posterior e glúteo)',
+      nomeAnterior: 'C — Quarta · Inferior B (posterior e glúteo)',
+      nomesMaisAntigos: ['C — Quarta · Posterior de coxa, Glúteo e Panturrilha', 'D — Quinta · Posterior de coxa, Glúteo e Panturrilha'],
       trocarExercicios: true,
-      notes: `Inferiores 2. Lombar sempre apoiada. ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
+      notes: `Pernas — posterior. Lombar sempre apoiada (stiff só na máquina). ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
       exercises: [
-        { name: 'Cadeira flexora', target_sets: 4, target_reps: '8–12', notes: 'Sentado, quadril encaixado.' },
+        { name: 'Cadeira flexora', target_sets: 4, target_reps: '8–12', notes: 'Sentado, quadril encaixado: trabalha o posterior alongado.' },
+        { name: 'Mesa flexora', target_sets: 3, target_reps: '10–12', notes: 'Quadril colado no banco.' },
         { name: 'Glúteo na máquina (coice)', target_sets: 3, target_reps: '8–12 cada perna', notes: 'Tronco apoiado, sem arquear a lombar.' },
         { name: 'Leg press 45° — pés altos', target_sets: 3, target_reps: '10–12', notes: 'Pés no alto da plataforma: mais glúteo e posterior.' },
-        { name: 'Mesa flexora', target_sets: 2, target_reps: '10–12', notes: 'Quadril colado no banco.' },
         { name: 'Cadeira abdutora', target_sets: 2, target_reps: '15', notes: '' },
         { name: 'Panturrilha sentado (máquina)', target_sets: 3, target_reps: '12–15', notes: '' },
         { name: 'Abdominal na máquina (crunch)', target_sets: 3, target_reps: '10–15', notes: 'Fortalece o core — mas barriga se perde com déficit, proteína e cardio, não com abdominal.' },
       ],
     },
     {
-      name: 'D — Quinta · Superior B (costas e braços)',
-      nomeAnterior: 'D — Quinta · Costas, Bíceps e Posterior de ombro',
-      nomesMaisAntigos: ['C — Quarta · Costas, Bíceps e Posterior de ombro'],
+      name: 'E — Sexta · Peito e Bíceps (máquinas)',
+      nomeAnterior: '',
       trocarExercicios: true,
-      notes: `Superiores 2 — foco costas e braços. ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
+      notes: `Peito e bíceps 2 — ângulos diferentes da segunda, mais máquina e polia. ${PROGRESSAO} ${DESCANSO} ${CARDIO_GUTTO} ${CADENCIA}`,
       exercises: [
-        { name: 'Puxada alta frente (pulldown)', target_sets: 4, target_reps: '8–12', notes: 'Puxar até o queixo. Nunca atrás da nuca.' },
-        { name: 'Remada unilateral com halter', target_sets: 3, target_reps: '8–12 cada lado', notes: 'Joelho e mão apoiados no banco, lombar neutra.' },
-        { name: 'Supino reto máquina (chest press)', target_sets: 3, target_reps: '8–12', notes: 'Segundo estímulo de peito na semana.' },
-        { name: 'Voador (peck deck)', target_sets: 3, target_reps: '12–15', notes: 'Abrir até alongar o peito, cotovelos levemente dobrados.' },
-        { name: 'Crucifixo inverso (peck deck invertido)', target_sets: 3, target_reps: '12–15', notes: 'Posterior de ombro e postura.' },
-        { name: 'Rosca direta barra W', target_sets: 3, target_reps: '8–12', notes: 'Sem jogar o corpo. Pode ser na polia.' },
-        { name: 'Tríceps na polia com corda', target_sets: 3, target_reps: '10–12', notes: 'Cotovelos colados ao corpo.' },
-        { name: 'Rosca martelo com halteres', target_sets: 2, target_reps: '10–12', notes: 'Bíceps e antebraço.' },
+        { name: 'Supino reto máquina (chest press)', target_sets: 4, target_reps: '8–12', notes: 'Segundo estímulo de peito na semana.' },
+        { name: 'Supino inclinado máquina', target_sets: 3, target_reps: '8–12', notes: 'Parte superior do peito.' },
+        { name: 'Crossover na polia', target_sets: 3, target_reps: '12–15', notes: 'Polia alta ou média, cruzar as mãos à frente do peito.' },
+        { name: 'Elevação lateral na polia', target_sets: 3, target_reps: '12–15', notes: 'Um braço por vez, cabo passando atrás do corpo.' },
+        { name: 'Rosca martelo com halteres', target_sets: 3, target_reps: '10–12', notes: 'Bíceps e antebraço.' },
+        { name: 'Rosca Scott máquina', target_sets: 3, target_reps: '10–12', notes: 'Descer devagar até quase estender o braço.' },
       ],
     },
   ],
@@ -246,7 +262,8 @@ async function semear(userId: number, email: string): Promise<boolean> {
   const plano = PLANOS[key];
   if (!plano) return false;
   const versao = await getVersion(userId);
-  if (versao >= PLAN_VERSION) return false;
+  const alvo = PLAN_VERSION[key] ?? 1;
+  if (versao >= alvo) return false;
 
   // Arquivados entram: senão uma versão nova do plano recriaria o modelo que o usuário arquivou.
   const existentes = await listTemplates(userId, { incluirArquivados: true });
@@ -257,7 +274,7 @@ async function semear(userId: number, email: string): Promise<boolean> {
 
   for (const [posicao, t] of plano.entries()) {
     // t.name cobre a retomada de uma migração que parou no meio.
-    const nomes = [t.name, t.nomeAnterior, ...(t.nomesMaisAntigos ?? [])];
+    const nomes = [t.name, t.nomeAnterior, ...(t.nomesMaisAntigos ?? [])].filter(Boolean);
     const atual = existentes.find((e) => nomes.includes(e.name));
     let id: number;
     if (!atual) {
@@ -270,6 +287,6 @@ async function semear(userId: number, email: string): Promise<boolean> {
     }
     await updateTemplateInfo(id, t.name, t.notes, posicao);
   }
-  await AsyncStorage.setItem(versionKey(userId), String(PLAN_VERSION));
+  await AsyncStorage.setItem(versionKey(userId), String(alvo));
   return true;
 }
