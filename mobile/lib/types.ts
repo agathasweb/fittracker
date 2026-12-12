@@ -153,6 +153,25 @@ export type Activity = {
   kcal: number;
   notes: string | null;
   performed_at: string;
+  /** Esteira (caminhada/corrida). Null em lançamentos antigos. */
+  speed_kmh?: number | null;
+  incline_pct?: number | null;
+  /** Escada, bike, elíptico: nível/velocidade do aparelho. */
+  level?: number | null;
+};
+
+/** Cardio lançado dentro da sessão de treino (as kcal entram na estimativa da sessão). */
+export type SessionCardio = {
+  id: number;
+  session_id: number;
+  name: string;
+  duration_min: number;
+  speed_kmh: number | null;
+  incline_pct: number | null;
+  level: number | null;
+  distance_km: number | null;
+  notes: string | null;
+  created_at: string;
 };
 
 // ─── Treino de força ───────────────────────────────────────────────
@@ -216,6 +235,7 @@ export type SessionExercise = {
 
 export type WorkoutSessionFull = WorkoutSession & {
   exercises: SessionExercise[];
+  cardio: SessionCardio[];
 };
 
 export const ACTIVITY_FACTOR: Record<ActivityLevel, number> = {

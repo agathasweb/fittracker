@@ -5,7 +5,9 @@ import { useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,13 +16,24 @@ import {
   View,
 } from 'react-native';
 import { Button } from '../../components/Button';
+import {
+  CARDIO_FORM_VAZIO,
+  CardioFields,
+  CardioForm,
+  cardioToForm,
+  formToCardio,
+} from '../../components/CardioFields';
 import { Card } from '../../components/Card';
 import { Input } from '../../components/Input';
 import { MuscleButton } from '../../components/MuscleMap';
 import { useAuth } from '../../lib/auth';
-import { AiError, estimateWorkoutCalories, hasAIKey } from '../../lib/ai/estimates';
+import { AiError, estimateWorkoutCalories, hasAIKey, SessionKcal } from '../../lib/ai/estimates';
+import { CARDIO_KINDS, cardioKind, cardioResumo } from '../../lib/cardio';
 import {
   addExerciseToSession,
+  addSessionCardio,
+  deleteSessionCardio,
+  updateSessionCardio,
   addSetToExercise,
   completeSession,
   deleteSession,
@@ -39,7 +52,7 @@ import {
 } from '../../lib/repos/workoutSessions';
 import { colors, radius, spacing } from '../../lib/theme';
 import { useSheetBottomPadding } from '../../lib/safeArea';
-import { WorkoutSessionFull, WorkoutSessionSet } from '../../lib/types';
+import { SessionCardio, WorkoutSessionFull, WorkoutSessionSet } from '../../lib/types';
 
 const fmtKg = (n: number) => String(n).replace('.', ',');
 const fmtDia = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -56,6 +69,12 @@ function parseData(txt: string): string | null {
   const dt = new Date(a, mes - 1, d);
   if (dt.getFullYear() !== a || dt.getMonth() !== mes - 1 || dt.getDate() !== d) return null;
   return `${a}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** "Gasto estimado: 520 kcal (musculação 310 + cardio 210)." */
+function textoKcal(r: SessionKcal): string {
+  const partes = r.musculacao > 0 && r.cardio > 0 ? ` (musculação ${r.musculacao} + cardio ${r.cardio})` : '';
+  return `Gasto estimado: ${r.total} kcal${partes}.`;
 }
 
 /** Alert com botões que devolve a escolha (índice do botão). */
@@ -89,6 +108,10 @@ export default function WorkoutSessionScreen() {
   const [sync, setSync] = useState<TemplateSyncInfo>({ status: 'igual' });
   const [salvandoModelo, setSalvandoModelo] = useState(false);
   const [dataForm, setDataForm] = useState<string | null>(null);
+  /** Janela de cardio: null = fechada; id null = novo. */
+  const [cardioEdit, setCardioEdit] = useState<{ id: number | null } | null>(null);
+  const [cardioForm, setCardioForm] = useState<CardioForm>(CARDIO_FORM_VAZIO);
+  const [cardioErr, setCardioErr] = useState<Record<string, string>>({});
   const sheetBottom = useSheetBottomPadding();
 
   const load = useCallback(async () => {
@@ -193,7 +216,8 @@ export default function WorkoutSessionScreen() {
       if (r === 2) await saveSessionAsTemplate(sessionId);
     }
 
-    const algumaFeita = session.exercises.some((ex) => ex.sets.some((s) => s.done));
+    const algumaFeita =
+      session.exercises.some((ex) => ex.sets.some((s) => s.done)) || session.cardio.length > 0;
     if (!algumaFeita) {
       const r = await perguntar(
         'Nenhuma série marcada',
@@ -204,51 +228,85 @@ export default function WorkoutSessionScreen() {
     }
     await completeSession(sessionId);
 
-    // Resumo dos exercícios com pelo menos uma série feita.
-    const exercises = session.exercises
+    await estimarCalorias(session, true);
+  }
+
+  /** Resumo das séries feitas + cardio → IA → grava o total na sessão. */
+  async function estimarCalorias(s: WorkoutSessionFull, saindo: boolean) {
+    const sair = () => saindo && router.back();
+    const exercises = s.exercises
       .map((ex) => {
-        const feitas = ex.sets.filter((s) => s.done);
+        const feitas = ex.sets.filter((x) => x.done);
         if (feitas.length === 0) return null;
         return {
           name: ex.name,
           sets: feitas.length,
-          reps: Math.max(0, ...feitas.map((s) => s.reps ?? 0)) || null,
-          load_kg: Math.max(0, ...feitas.map((s) => s.load_kg ?? 0)) || null,
+          reps: Math.max(0, ...feitas.map((x) => x.reps ?? 0)) || null,
+          load_kg: Math.max(0, ...feitas.map((x) => x.load_kg ?? 0)) || null,
         };
       })
       .filter((e): e is NonNullable<typeof e> => e !== null);
 
-    if (exercises.length === 0) {
-      Alert.alert('Treino concluído', 'O treino foi para o histórico.', [
-        { text: 'OK', onPress: () => router.back() },
+    if (exercises.length === 0 && s.cardio.length === 0) {
+      Alert.alert(saindo ? 'Treino concluído' : 'Nada para calcular', saindo ? 'O treino foi para o histórico.' : 'Marque séries feitas ou lance um cardio.', [
+        { text: 'OK', onPress: sair },
       ]);
       return;
     }
+    if (auth.status !== 'authed') return;
 
     if (!(await hasAIKey())) {
       Alert.alert(
         'Estimar calorias',
-        'Para estimar o gasto calórico da musculação com IA, entre na sua conta. O treino foi salvo mesmo assim.',
-        [{ text: 'OK', onPress: () => router.back() }]
+        'Para estimar o gasto calórico com IA, entre na sua conta. O treino foi salvo mesmo assim.',
+        [{ text: 'OK', onPress: sair }]
       );
       return;
     }
 
     setEstimando(true);
     try {
-      const kcal = await estimateWorkoutCalories(auth.user, { name: session.name, exercises });
-      await setSessionKcal(sessionId, kcal);
-      Alert.alert('Treino concluído', `Gasto estimado: ${kcal} kcal.`, [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
+      const r = await estimateWorkoutCalories(auth.user, { name: s.name, exercises }, s.cardio);
+      await setSessionKcal(sessionId, r.total);
+      if (!saindo) await load();
+      Alert.alert(saindo ? 'Treino concluído' : 'Calorias recalculadas', textoKcal(r), [{ text: 'OK', onPress: sair }]);
     } catch (e) {
       const msg = e instanceof AiError ? e.message : 'Não foi possível estimar as calorias agora.';
-      Alert.alert('Treino salvo', `${msg} O treino foi salvo mesmo assim.`, [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
+      Alert.alert('Treino salvo', `${msg} O treino foi salvo mesmo assim.`, [{ text: 'OK', onPress: sair }]);
     } finally {
       setEstimando(false);
     }
+  }
+
+  function abrirCardio(c?: SessionCardio) {
+    setCardioErr({});
+    setCardioForm(c ? cardioToForm(c) : CARDIO_FORM_VAZIO);
+    setCardioEdit({ id: c?.id ?? null });
+  }
+
+  async function salvarCardio() {
+    if (!cardioEdit) return;
+    const { data, errors } = formToCardio(CARDIO_KINDS, cardioForm);
+    setCardioErr(errors);
+    if (!data) return;
+    if (cardioEdit.id == null) await addSessionCardio(sessionId, data);
+    else await updateSessionCardio(cardioEdit.id, data);
+    setCardioEdit(null);
+    await load();
+  }
+
+  function removerCardio(c: SessionCardio) {
+    Alert.alert('Remover cardio', `Tirar "${c.name}" deste treino?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Remover',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteSessionCardio(c.id);
+          await load();
+        },
+      },
+    ]);
   }
 
   function abrirNovoExercicio() {
@@ -366,7 +424,16 @@ export default function WorkoutSessionScreen() {
             {feitas}/{total} séries concluídas
           </Text>
           {session.estimated_kcal != null && (
-            <Text style={styles.kcalLine}>≈ {session.estimated_kcal} kcal gastas (estimativa IA)</Text>
+            <Text style={styles.kcalLine}>
+              ≈ {session.estimated_kcal} kcal gastas{session.cardio.length ? ' com o cardio' : ''} (estimativa IA)
+            </Text>
+          )}
+          {session.completed_at && (
+            <Pressable onPress={() => estimarCalorias(session, false)} disabled={estimando} hitSlop={8}>
+              <Text style={styles.recalc}>
+                {estimando ? 'Calculando…' : session.estimated_kcal != null ? 'Recalcular calorias com IA' : 'Calcular calorias com IA'}
+              </Text>
+            </Pressable>
           )}
         </Card>
 
@@ -479,6 +546,44 @@ export default function WorkoutSessionScreen() {
           <Text style={styles.addExTxt}>Incluir exercício</Text>
         </Pressable>
 
+        {/* ── Cardio do treino: entra junto no cálculo de calorias da IA ── */}
+        <Card>
+          <View style={styles.exHeader}>
+            <Ionicons name="heart-outline" size={18} color={colors.primary} />
+            <Text style={[styles.exName, { flex: 1, marginBottom: 0 }]}>Cardio</Text>
+          </View>
+          {session.cardio.length === 0 ? (
+            <Text style={styles.cardioEmpty}>
+              Esteira, escada, bike… lance aqui e a IA soma tudo com a musculação ao concluir.
+            </Text>
+          ) : (
+            session.cardio.map((c) => (
+              <View key={c.id} style={styles.cardioRow}>
+                <Ionicons
+                  name={cardioKind(c.name)?.icon ?? 'pulse-outline'}
+                  size={20}
+                  color={colors.primary}
+                  style={{ marginRight: spacing.sm }}
+                />
+                <Pressable style={{ flex: 1 }} onPress={() => abrirCardio(c)}>
+                  <Text style={styles.cardioName}>{c.name}</Text>
+                  <Text style={styles.cardioSub}>{cardioResumo(c)}</Text>
+                </Pressable>
+                <Pressable onPress={() => abrirCardio(c)} hitSlop={8} style={{ marginLeft: spacing.sm }}>
+                  <Ionicons name="create-outline" size={18} color={colors.textMuted} />
+                </Pressable>
+                <Pressable onPress={() => removerCardio(c)} hitSlop={8} style={{ marginLeft: spacing.sm }}>
+                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                </Pressable>
+              </View>
+            ))
+          )}
+          <Pressable onPress={() => abrirCardio()} style={styles.addSet}>
+            <Ionicons name="add" size={16} color={colors.primary} />
+            <Text style={styles.addSetTxt}>Lançar cardio</Text>
+          </Pressable>
+        </Card>
+
         <Pressable style={[styles.done, estimando && styles.doneOff]} onPress={concluir} disabled={estimando}>
           {estimando ? (
             <ActivityIndicator color={colors.bg} />
@@ -495,6 +600,30 @@ export default function WorkoutSessionScreen() {
           </Text>
         )}
       </ScrollView>
+
+      <Modal visible={cardioEdit != null} animationType="slide" transparent onRequestClose={() => setCardioEdit(null)}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
+          <View style={[styles.sheet, { paddingBottom: sheetBottom }]}>
+            <Text style={styles.sheetTitle}>{cardioEdit?.id ? 'Editar cardio' : 'Lançar cardio'}</Text>
+            <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled">
+              <CardioFields kinds={CARDIO_KINDS} value={cardioForm} onChange={setCardioForm} errors={cardioErr} />
+              <Input
+                label="Observações (opcional)"
+                value={cardioForm.notes}
+                onChangeText={(v) => setCardioForm({ ...cardioForm, notes: v })}
+                placeholder='"Intervalado: 1 min a 10, 2 min a 6"'
+              />
+              <Text style={styles.cardioHint}>
+                Mudou a velocidade no meio? Lance cada trecho separado (ex.: 10 min a 5 km/h + 10 min a 7 km/h).
+              </Text>
+            </ScrollView>
+            <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
+              <Button title="Cancelar" variant="secondary" onPress={() => setCardioEdit(null)} style={{ flex: 1 }} />
+              <Button title="Salvar" onPress={salvarCardio} style={{ flex: 1 }} />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       <Modal visible={dataForm != null} animationType="slide" transparent onRequestClose={() => setDataForm(null)}>
         <View style={styles.backdrop}>
@@ -556,6 +685,12 @@ const styles = StyleSheet.create({
   hint: { color: colors.textMuted, fontSize: 12, textAlign: 'center', marginTop: spacing.sm, lineHeight: 17 },
   progress: { color: colors.primary, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   kcalLine: { color: colors.textMuted, fontSize: 13, textAlign: 'center', marginTop: 4 },
+  recalc: { color: colors.primary, fontSize: 13, fontWeight: '600', textAlign: 'center', marginTop: 6 },
+  cardioEmpty: { color: colors.textMuted, fontSize: 13, lineHeight: 18, marginBottom: 4 },
+  cardioRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
+  cardioName: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  cardioSub: { color: colors.textMuted, fontSize: 13, marginTop: 2 },
+  cardioHint: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginBottom: spacing.sm },
   lastLine: { color: colors.textMuted, fontSize: 12, marginBottom: spacing.sm },
   lastVals: { color: colors.primary, fontWeight: '700' },
   exHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },

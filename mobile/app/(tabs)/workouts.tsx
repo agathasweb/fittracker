@@ -8,6 +8,7 @@ import { SwipeRow } from '../../components/SwipeRow';
 import { useAuth } from '../../lib/auth';
 import { formatTime, todayISO } from '../../lib/format';
 import { deleteActivity, listActivitiesOfDay } from '../../lib/repos/activities';
+import { cardioResumo } from '../../lib/cardio';
 import { seedInitialWorkoutsIfNeeded } from '../../lib/repos/workoutSeed';
 import {
   deleteSession,
@@ -352,7 +353,7 @@ export default function WorkoutsScreen() {
           </Pressable>
         </View>
         {activities.length === 0 ? (
-          <Card><Text style={styles.emptySub}>Caminhada, bike, esteira… registre o cardio do fim do treino.</Text></Card>
+          <Card><Text style={styles.emptySub}>Cardio fora do treino. O do treino de musculação se lança dentro da própria sessão.</Text></Card>
         ) : (
           <Card>
             <Text style={styles.label}>{cardioKcal} kcal queimadas hoje</Text>
@@ -367,7 +368,7 @@ export default function WorkoutsScreen() {
                 >
                   <Text style={styles.tplName}>{a.name}</Text>
                   <Text style={styles.tplNotes}>
-                    {formatTime(a.performed_at)} · {a.duration_min} min{a.distance_km ? ` · ${a.distance_km} km` : ''}
+                    {formatTime(a.performed_at)} · {cardioResumo(a)}
                   </Text>
                 </Pressable>
                 <Text style={styles.activityKcal}>{a.kcal} kcal</Text>

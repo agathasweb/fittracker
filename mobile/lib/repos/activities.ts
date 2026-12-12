@@ -10,20 +10,27 @@ export type NewActivity = {
   kcal: number;
   notes?: string | null;
   performed_at?: string;
+  speed_kmh?: number | null;
+  incline_pct?: number | null;
+  level?: number | null;
 };
 
 export async function createActivity(a: NewActivity): Promise<Activity> {
   const db = await getDb();
   const r = await db.runAsync(
-    `INSERT INTO activities (user_id, name, duration_min, distance_km, kcal, notes, performed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO activities
+       (user_id, name, duration_min, distance_km, kcal, notes, performed_at, speed_kmh, incline_pct, level)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     a.user_id,
     a.name.trim(),
     Math.round(a.duration_min),
     a.distance_km ?? null,
     Math.round(a.kcal),
     a.notes?.trim() || null,
-    a.performed_at ?? nowISO()
+    a.performed_at ?? nowISO(),
+    a.speed_kmh ?? null,
+    a.incline_pct ?? null,
+    a.level ?? null
   );
   const created = await db.getFirstAsync<Activity>(
     'SELECT * FROM activities WHERE id = ?',
@@ -36,16 +43,24 @@ export async function createActivity(a: NewActivity): Promise<Activity> {
 /** Corrige uma atividade já lançada (mantém o dia/horário original). */
 export async function updateActivity(
   id: number,
-  a: Pick<NewActivity, 'name' | 'duration_min' | 'distance_km' | 'kcal' | 'notes'>
+  a: Pick<
+    NewActivity,
+    'name' | 'duration_min' | 'distance_km' | 'kcal' | 'notes' | 'speed_kmh' | 'incline_pct' | 'level'
+  >
 ): Promise<void> {
   const db = await getDb();
   await db.runAsync(
-    `UPDATE activities SET name = ?, duration_min = ?, distance_km = ?, kcal = ?, notes = ? WHERE id = ?`,
+    `UPDATE activities SET name = ?, duration_min = ?, distance_km = ?, kcal = ?, notes = ?,
+            speed_kmh = ?, incline_pct = ?, level = ?
+      WHERE id = ?`,
     a.name.trim(),
     Math.round(a.duration_min),
     a.distance_km ?? null,
     Math.round(a.kcal),
     a.notes?.trim() || null,
+    a.speed_kmh ?? null,
+    a.incline_pct ?? null,
+    a.level ?? null,
     id
   );
 }

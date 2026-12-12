@@ -1,22 +1,22 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import * as ia from '../lib/ai/estimates';
+import { CARDIO_KINDS, CardioKind, cardioNomeIA } from '../lib/cardio';
 import { createActivity, updateActivity } from '../lib/repos/activities';
 import { colors, radius, spacing } from '../lib/theme';
 import { useSheetBottomPadding } from '../lib/safeArea';
 import { Activity, User } from '../lib/types';
 import { Button } from './Button';
+import { CARDIO_FORM_VAZIO, CardioFields, CardioForm, cardioToForm, formToCardio } from './CardioFields';
 import { Input } from './Input';
 
 type Props = {
@@ -28,75 +28,57 @@ type Props = {
   onSaved: () => void | Promise<void>;
 };
 
-const PRESETS: { name: string; icon: keyof typeof Ionicons.glyphMap; hasDistance: boolean }[] = [
-  { name: 'Caminhada', icon: 'walk-outline', hasDistance: true },
-  { name: 'Corrida', icon: 'walk-outline', hasDistance: true },
-  { name: 'Pedalada', icon: 'bicycle-outline', hasDistance: true },
-  { name: 'Natação', icon: 'water-outline', hasDistance: true },
-  { name: 'Musculação', icon: 'barbell-outline', hasDistance: false },
-  { name: 'Funcional', icon: 'fitness-outline', hasDistance: false },
+/** Cardio (com esteira/escada) + as atividades que já existiam. */
+const KINDS: CardioKind[] = [
+  ...CARDIO_KINDS,
+  { name: 'Natação', icon: 'water-outline', distance: true },
+  { name: 'Musculação', icon: 'barbell-outline' },
+  { name: 'Funcional', icon: 'fitness-outline' },
 ];
 
 export function ActivityEditorModal({ visible, user, activity, onClose, onSaved }: Props) {
   const sheetBottom = useSheetBottomPadding();
-  const [name, setName] = useState('');
-  const [presetIdx, setPresetIdx] = useState<number | null>(null);
-  const [duration, setDuration] = useState('');
-  const [distance, setDistance] = useState('');
+  const [form, setForm] = useState<CardioForm>(CARDIO_FORM_VAZIO);
   const [kcal, setKcal] = useState('');
-  const [notes, setNotes] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!visible) return;
-    const idx = activity ? PRESETS.findIndex((p) => p.name === activity.name) : -1;
-    setName(activity?.name ?? '');
-    setPresetIdx(idx >= 0 ? idx : null);
-    setDuration(activity ? String(activity.duration_min) : '');
-    setDistance(activity?.distance_km != null ? String(activity.distance_km).replace('.', ',') : '');
+    setForm(activity ? cardioToForm(activity) : CARDIO_FORM_VAZIO);
     setKcal(activity ? String(activity.kcal) : '');
-    setNotes(activity?.notes ?? '');
     setErrors({});
   }, [visible, activity]);
 
-  function pickPreset(idx: number) {
-    setPresetIdx(idx);
-    setName(PRESETS[idx].name);
-    if (!PRESETS[idx].hasDistance) setDistance('');
-  }
-
-  const showDistance = presetIdx === null || PRESETS[presetIdx].hasDistance;
-
   async function calcWithAI() {
-    const dur = Number(duration.replace(',', '.'));
-    if (!name.trim()) {
-      Alert.alert('Informe a atividade', 'Escolha um preset ou digite o nome da atividade.');
+    const { data, errors: e } = formToCardio(KINDS, form);
+    if (!data) {
+      setErrors(e);
+      Alert.alert('Faltam dados', 'Escolha o tipo e informe a duração para estimar o gasto.');
       return;
     }
-    if (!dur || dur <= 0) {
-      Alert.alert('Informe a duração', 'A duração em minutos é necessária pra estimar o gasto.');
-      return;
-    }
-    const dist = Number(distance.replace(',', '.'));
-    const distVal = showDistance && dist > 0 ? dist : null;
+    const intensidade = [
+      data.speed_kmh ? `velocidade ${data.speed_kmh} km/h` : '',
+      data.incline_pct ? `inclinação ${data.incline_pct}%` : '',
+      data.level ? `nível ${data.level}` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     setAiLoading(true);
     try {
       const estimated = await ia.estimateActivityCalories(
         user,
-        notes.trim() ? `${name.trim()} (${notes.trim()})` : name.trim(),
-        dur,
-        distVal
+        cardioNomeIA(data.name) + (data.notes ? ` (${data.notes})` : ''),
+        data.duration_min,
+        data.distance_km ?? null,
+        intensidade || null
       );
       setKcal(String(estimated));
     } catch (e: any) {
       if (e?.code === 'NO_KEY') {
-        Alert.alert(
-          'Entre na sua conta',
-          'Entre na sua conta para usar a IA.'
-        );
+        Alert.alert('Entre na sua conta', 'Entre na sua conta para usar a IA.');
       } else {
         Alert.alert('IA', e?.message ?? 'Erro ao consultar a IA.');
       }
@@ -106,24 +88,23 @@ export function ActivityEditorModal({ visible, user, activity, onClose, onSaved 
   }
 
   async function save() {
-    const e: Record<string, string> = {};
-    if (!name.trim()) e.name = 'Informe a atividade';
-    const dur = Number(duration.replace(',', '.'));
-    if (!dur || dur <= 0) e.duration = 'Duração em minutos, > 0';
+    const { data, errors: e } = formToCardio(KINDS, form);
     const k = Number(kcal.replace(',', '.'));
-    if (!Number.isFinite(k) || k < 0) e.kcal = 'Informe ou calcule as calorias';
+    if (!kcal.trim() || !Number.isFinite(k) || k < 0) e.kcal = 'Informe ou calcule as calorias';
     setErrors(e);
-    if (Object.keys(e).length) return;
+    if (!data || Object.keys(e).length) return;
 
-    const dist = Number(distance.replace(',', '.'));
     setSaving(true);
     try {
       const dados = {
-        name,
-        duration_min: dur,
-        distance_km: showDistance && dist > 0 ? dist : null,
+        name: data.name,
+        duration_min: data.duration_min,
+        distance_km: data.distance_km ?? null,
         kcal: k,
-        notes: notes.trim() || null,
+        notes: data.notes ?? null,
+        speed_kmh: data.speed_kmh ?? null,
+        incline_pct: data.incline_pct ?? null,
+        level: data.level ?? null,
       };
       if (activity) await updateActivity(activity.id, dados);
       else await createActivity({ user_id: user.id, ...dados });
@@ -143,66 +124,8 @@ export function ActivityEditorModal({ visible, user, activity, onClose, onSaved 
       >
         <View style={[styles.modal, { paddingBottom: sheetBottom }]}>
           <Text style={styles.title}>{activity ? 'Editar atividade' : 'Nova atividade'}</Text>
-          <ScrollView style={{ maxHeight: 520 }}>
-            <Text style={styles.fieldLabel}>Tipo</Text>
-            <View style={styles.presetGrid}>
-              {PRESETS.map((p, idx) => {
-                const active = presetIdx === idx;
-                return (
-                  <Pressable
-                    key={p.name}
-                    onPress={() => pickPreset(idx)}
-                    style={[styles.preset, active && styles.presetActive]}
-                  >
-                    <Ionicons
-                      name={p.icon}
-                      size={20}
-                      color={active ? colors.bg : colors.text}
-                    />
-                    <Text
-                      style={[styles.presetText, active && styles.presetTextActive]}
-                    >
-                      {p.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Input
-              label="Nome da atividade"
-              value={name}
-              onChangeText={(v) => {
-                setName(v);
-                setPresetIdx(null);
-              }}
-              error={errors.name}
-              placeholder='Ex: "Caminhada"'
-            />
-
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <View style={{ flex: 1 }}>
-                <Input
-                  label="Duração (min)"
-                  value={duration}
-                  onChangeText={setDuration}
-                  keyboardType="numeric"
-                  error={errors.duration}
-                  placeholder="30"
-                />
-              </View>
-              {showDistance && (
-                <View style={{ flex: 1 }}>
-                  <Input
-                    label="Distância (km)"
-                    value={distance}
-                    onChangeText={setDistance}
-                    keyboardType="numeric"
-                    placeholder="opcional"
-                  />
-                </View>
-              )}
-            </View>
+          <ScrollView style={{ maxHeight: 560 }} keyboardShouldPersistTaps="handled">
+            <CardioFields kinds={KINDS} value={form} onChange={setForm} errors={errors} />
 
             <Button
               title={aiLoading ? 'Calculando…' : 'Calcular calorias com IA'}
@@ -223,9 +146,9 @@ export function ActivityEditorModal({ visible, user, activity, onClose, onSaved 
 
             <Input
               label="Observações (opcional)"
-              value={notes}
-              onChangeText={setNotes}
-              placeholder='"Esteira inclinação 5"'
+              value={form.notes}
+              onChangeText={(v) => setForm({ ...form, notes: v })}
+              placeholder='"Intervalado 1 min forte / 2 min leve"'
               multiline
               numberOfLines={2}
               textAlignVertical="top"
@@ -257,33 +180,5 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   title: { color: colors.text, fontSize: 18, fontWeight: '700', marginBottom: spacing.md },
-  fieldLabel: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: '600',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    marginBottom: spacing.xs,
-  },
-  presetGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  preset: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bg,
-  },
-  presetActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  presetText: { color: colors.text, fontWeight: '600', fontSize: 13 },
-  presetTextActive: { color: colors.bg },
   btns: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
 });

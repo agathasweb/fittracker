@@ -395,6 +395,32 @@ const MIGRATIONS: { version: number; sql: string }[] = [
        WHERE lower(name) = 'carne';
     `,
   },
+  {
+    // Cardio (pedido do Gutto, 12/12/2026): escada da academia (com nível/velocidade),
+    // velocidade e inclinação da esteira, e cardio lançado DENTRO da sessão de treino, com a
+    // IA estimando musculação + cardio juntos no fim (vai tudo pro estimated_kcal da sessão,
+    // sem linha em activities, pra não contar em dobro).
+    version: 16,
+    sql: `
+      ALTER TABLE activities ADD COLUMN speed_kmh REAL;
+      ALTER TABLE activities ADD COLUMN incline_pct REAL;
+      ALTER TABLE activities ADD COLUMN level INTEGER;
+
+      CREATE TABLE workout_session_cardio (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL REFERENCES workout_sessions(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        duration_min INTEGER NOT NULL,
+        speed_kmh REAL,
+        incline_pct REAL,
+        level INTEGER,
+        distance_km REAL,
+        notes TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_wcardio_session ON workout_session_cardio(session_id);
+    `,
+  },
 ];
 
 async function applyMigrations(db: SQLite.SQLiteDatabase) {

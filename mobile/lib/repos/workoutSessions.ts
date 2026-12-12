@@ -1,6 +1,8 @@
 import { getDb } from '../db';
 import { nowISO } from '../format';
+import { CardioData } from '../cardio';
 import {
+  SessionCardio,
   SessionExercise,
   WorkoutSession,
   WorkoutSessionFull,
@@ -100,7 +102,56 @@ export async function getSessionFull(id: number): Promise<WorkoutSessionFull | n
     porExercicio.get(chave)!.sets.push(hidratarSet(r));
   }
 
-  return { ...session, exercises: Array.from(porExercicio.values()) };
+  const cardio = await db.getAllAsync<SessionCardio>(
+    'SELECT * FROM workout_session_cardio WHERE session_id = ? ORDER BY id',
+    id
+  );
+
+  return { ...session, exercises: Array.from(porExercicio.values()), cardio };
+}
+
+const arred = (n: number | null | undefined, casas = 1) =>
+  n == null || !Number.isFinite(n) || n <= 0 ? null : Math.round(n * 10 ** casas) / 10 ** casas;
+
+/** Lança um cardio dentro da sessão (esteira, escada, bike…). */
+export async function addSessionCardio(sessionId: number, c: CardioData): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT INTO workout_session_cardio
+       (session_id, name, duration_min, speed_kmh, incline_pct, level, distance_km, notes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    sessionId,
+    c.name.trim(),
+    Math.max(1, Math.round(c.duration_min)),
+    arred(c.speed_kmh),
+    arred(c.incline_pct),
+    arred(c.level, 0),
+    arred(c.distance_km, 2),
+    c.notes?.trim() || null,
+    nowISO()
+  );
+}
+
+export async function updateSessionCardio(id: number, c: CardioData): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `UPDATE workout_session_cardio
+        SET name = ?, duration_min = ?, speed_kmh = ?, incline_pct = ?, level = ?, distance_km = ?, notes = ?
+      WHERE id = ?`,
+    c.name.trim(),
+    Math.max(1, Math.round(c.duration_min)),
+    arred(c.speed_kmh),
+    arred(c.incline_pct),
+    arred(c.level, 0),
+    arred(c.distance_km, 2),
+    c.notes?.trim() || null,
+    id
+  );
+}
+
+export async function deleteSessionCardio(id: number): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('DELETE FROM workout_session_cardio WHERE id = ?', id);
 }
 
 /** Marca/desmarca uma série e grava reps/carga. */

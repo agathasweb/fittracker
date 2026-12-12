@@ -145,6 +145,17 @@ async function alarmesDoPerfil(userId: number, nome: string | null): Promise<Rec
             meds: items.filter((i) => i.days == null || i.days.includes(d)).map((i) => i.med),
           }))
           .filter((g) => g.meds.length > 0);
+    // Qual dose do dia é este horário pra cada suplemento (1 = primeira). O nativo não toca o
+    // suplemento que já tem essa quantidade de tomadas hoje (marcado no app ou num alarme antes).
+    const slotDe = (m: Item['med']) => {
+      const ts = [...new Set(parseReminderTimes(m.reminder_times))].sort();
+      return Math.max(1, ts.indexOf(time) + 1);
+    };
+    const linhaDe = (m: Item['med']) => {
+      const linha = m.dosage ? `${m.name} — ${m.dosage}` : m.name;
+      // Observação de como tomar (ex.: "com refeição que tenha gordura") vai junto no alarme.
+      return m.notes ? `${linha}\n↳ ${m.notes}` : linha;
+    };
     for (const g of groups) {
       alarms.push({
         id: nome ? `slot-${userId}-${g.weekday ?? 'd'}-${time}` : `slot-${g.weekday ?? 'd'}-${time}`,
@@ -153,14 +164,11 @@ async function alarmesDoPerfil(userId: number, nome: string | null): Promise<Rec
         // Nativo usa Calendar (1=domingo..7=sábado); 0 = todo dia.
         weekday: g.weekday == null ? 0 : g.weekday + 1,
         title: g.meds.length > 1 ? `${time} · ${prefixo}Hora dos lembretes` : `${time} · ${prefixo}${g.meds[0].name}`,
-        body: g.meds
-          .map((m) => {
-            const linha = m.dosage ? `${m.name} — ${m.dosage}` : m.name;
-            // Observação de como tomar (ex.: "com refeição que tenha gordura") vai junto no alarme.
-            return m.notes ? `${linha}\n↳ ${m.notes}` : linha;
-          })
-          .join('\n'),
+        body: g.meds.map(linhaDe).join('\n'),
         medicationIds: g.meds.map((m) => m.id),
+        // Só o módulo nativo da v0.6+ lê estes dois; o antigo ignora e toca sempre.
+        items: g.meds.map((m) => ({ id: m.id, slot: slotDe(m), line: linhaDe(m), name: m.name })),
+        titlePrefix: `${time} · ${prefixo}`,
       });
     }
   }

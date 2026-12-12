@@ -48,3 +48,39 @@ object IntakeWriter {
     }
   }
 }
+
+/**
+ * Quantas tomadas cada suplemento já tem HOJE (dia local), pra o alarme não tocar o que já
+ * foi marcado no app. Somente leitura. Erro ou banco ausente → mapa vazio (toca como antes:
+ * melhor tocar à toa do que deixar de avisar).
+ */
+object IntakeReader {
+  private const val DB = "fittracker.db"
+
+  fun countToday(ctx: Context, medicationIds: Collection<Int>): Map<Int, Int> {
+    val ids = medicationIds.filter { it > 0 }.distinct()
+    val file = File(ctx.filesDir, "SQLite" + File.separator + DB)
+    if (!file.exists() || ids.isEmpty()) return emptyMap()
+    return try {
+      val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+      try {
+        // taken_at é gravado em horário local ("yyyy-MM-dd HH:mm:ss"), então compara com o dia local.
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val marks = ids.joinToString(",") { "?" }
+        val args = (ids.map { it.toString() } + today).toTypedArray()
+        val out = HashMap<Int, Int>()
+        db.rawQuery(
+          "SELECT medication_id, COUNT(*) FROM medication_intakes " +
+            "WHERE medication_id IN ($marks) AND date(taken_at) = ? GROUP BY medication_id",
+          args,
+        ).use { c -> while (c.moveToNext()) out[c.getInt(0)] = c.getInt(1) }
+        out
+      } finally {
+        db.close()
+      }
+    } catch (e: Exception) {
+      Log.w("FittrackerAlarm", "Falha ao ler tomadas de hoje", e)
+      emptyMap()
+    }
+  }
+}
