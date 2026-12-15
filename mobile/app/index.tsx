@@ -1,13 +1,16 @@
-import { Redirect } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Logo } from '../components/Logo';
 import { useAuth } from '../lib/auth';
 import { backupDiarioSeNecessario } from '../lib/backup';
+import { getWorkoutToResume } from '../lib/openWorkout';
 import { colors, spacing } from '../lib/theme';
 
 export default function Index() {
   const auth = useAuth();
+  const router = useRouter();
+  const userId = auth.status === 'authed' ? auth.user.id : null;
 
   // A busca de atualização (OTA) mora no OtaBanner das abas: checa ao abrir e ao voltar para a frente.
 
@@ -18,7 +21,22 @@ export default function Index() {
     backupDiarioSeNecessario().catch((e) => console.warn('backup diário falhou:', e));
   }, [auth.status]);
 
-  if (auth.status === 'loading') {
+  // Abriu do zero com um treino na tela (o Android encerrou o app em segundo plano): volta pra
+  // ele, com as abas por baixo pra o botão de voltar funcionar.
+  useEffect(() => {
+    if (userId == null) return;
+    let vivo = true;
+    getWorkoutToResume(userId).then((w) => {
+      if (!vivo) return;
+      router.replace('/(tabs)');
+      if (w) router.push(`/workout-session/${w.sessionId}?y=${w.scrollY}`);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [userId, router]);
+
+  if (auth.status === 'loading' || auth.status === 'authed') {
     return (
       <View
         style={{
@@ -35,7 +53,6 @@ export default function Index() {
     );
   }
 
-  if (auth.status === 'authed') return <Redirect href="/(tabs)" />;
   // Assinatura caiu: bloqueio total, vale inclusive offline.
   if (auth.status === 'blocked') return <Redirect href="/auth/blocked" />;
   // Só falta de rede há mais de 24h — não é inadimplência.

@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -50,6 +51,7 @@ import {
   templateSyncInfo,
   updateSet,
 } from '../../lib/repos/workoutSessions';
+import { forgetOpenWorkout, rememberOpenWorkout } from '../../lib/openWorkout';
 import { colors, radius, spacing } from '../../lib/theme';
 import { useSheetBottomPadding } from '../../lib/safeArea';
 import { SessionCardio, WorkoutSessionFull, WorkoutSessionSet } from '../../lib/types';
@@ -93,9 +95,10 @@ function perguntar(titulo: string, msg: string, botoes: { text: string; style?: 
 type ExForm = { mode: 'add' } | { mode: 'rename'; name: string; position: number };
 
 export default function WorkoutSessionScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, y } = useLocalSearchParams<{ id: string; y?: string }>();
   const sessionId = Number(id);
   const router = useRouter();
+  const navigation = useNavigation();
   const auth = useAuth();
   const [estimando, setEstimando] = useState(false);
 
@@ -128,6 +131,31 @@ export default function WorkoutSessionScreen() {
     }, [load])
   );
 
+  // Lembra o treino em andamento e a altura da lista, pra voltar aqui se o Android encerrar o
+  // app em segundo plano. Só esquece ao sair da tela de verdade (beforeRemove): limpar no
+  // unmount apagaria a marca também quando o sistema derruba a tela.
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollY = useRef(Number(y) || 0);
+  const scrollPendente = useRef(Number(y) || 0);
+  const emAndamento = session != null && !session.completed_at;
+
+  useEffect(() => {
+    if (!emAndamento) return;
+    rememberOpenWorkout(sessionId, scrollY.current);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') rememberOpenWorkout(sessionId, scrollY.current);
+    });
+    return () => sub.remove();
+  }, [emAndamento, sessionId]);
+
+  useEffect(() => navigation.addListener('beforeRemove', () => void forgetOpenWorkout()), [navigation]);
+
+  function restaurarScroll() {
+    if (!scrollPendente.current) return;
+    scrollRef.current?.scrollTo({ y: scrollPendente.current, animated: false });
+    scrollPendente.current = 0;
+  }
+
   /** Carga/reps da última vez para a mesma série (ou a última série anotada). */
   function sugestao(exName: string, setNumber: number) {
     const lp = last[exName];
@@ -135,8 +163,13 @@ export default function WorkoutSessionScreen() {
     return lp.sets.find((x) => x.set_number === setNumber) ?? lp.sets[lp.sets.length - 1];
   }
 
-  async function toggle(set: WorkoutSessionSet, exName: string) {
-    const marcando = !set.done;
+  async function toggle(setDaTela: WorkoutSessionSet, exName: string) {
+    // Reps/carga digitadas vão direto pro banco, sem redesenhar a tela: relê antes de sugerir,
+    // senão a carga da última vez passava por cima da que acabou de ser digitada.
+    const atual = await getSessionFull(sessionId);
+    const set =
+      atual?.exercises.flatMap((e) => e.sets).find((x) => x.id === setDaTela.id) ?? setDaTela;
+    const marcando = !setDaTela.done;
     const sug = marcando ? sugestao(exName, set.set_number) : null;
     // Marcou "feito" sem digitar: vale a carga/reps da última vez (sugerida no campo).
     await updateSet(set.id, {
@@ -402,7 +435,15 @@ export default function WorkoutSessionScreen() {
           ),
         }}
       />
-      <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 60 }}>
+      <ScrollView
+        ref={scrollRef}
+        onScroll={(e) => {
+          scrollY.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={100}
+        onContentSizeChange={restaurarScroll}
+        contentContainerStyle={{ padding: spacing.md, paddingBottom: 60 }}
+      >
         <Card>
           <View style={styles.statusRow}>
             <View style={[styles.badge, session.completed_at ? styles.badgeDone : styles.badgeOpen]}>
@@ -494,6 +535,7 @@ export default function WorkoutSessionScreen() {
                   placeholder={sug?.reps != null ? String(sug.reps) : '—'}
                   placeholderTextColor={colors.textMuted}
                   defaultValue={set.reps?.toString() ?? ''}
+                  onChangeText={(t) => alterarReps(set, t)}
                   onEndEditing={(e) => alterarReps(set, e.nativeEvent.text)}
                 />
                 <TextInput
@@ -503,6 +545,7 @@ export default function WorkoutSessionScreen() {
                   placeholder={sug?.load_kg != null ? fmtKg(sug.load_kg) : '—'}
                   placeholderTextColor={colors.textMuted}
                   defaultValue={set.load_kg?.toString() ?? ''}
+                  onChangeText={(t) => alterarCarga(set, t)}
                   onEndEditing={(e) => alterarCarga(set, e.nativeEvent.text)}
                 />
                 <Pressable
