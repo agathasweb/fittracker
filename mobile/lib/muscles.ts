@@ -51,8 +51,8 @@ type Rule = { match: string[]; primary: MuscleSlug[]; secondary?: MuscleSlug[] }
 
 const RULES: Rule[] = [
   // Peito
-  { match: ['supino inclinado'], primary: ['chest', 'deltoids'], secondary: ['triceps'] },
-  { match: ['supino', 'chest press', 'flexao de braco'], primary: ['chest'], secondary: ['triceps', 'deltoids'] },
+  { match: ['supino inclinado', 'incline chess press', 'incline chest press'], primary: ['chest', 'deltoids'], secondary: ['triceps'] },
+  { match: ['supino', 'chest press', 'chess press', 'multipress', 'flexao de braco'], primary: ['chest'], secondary: ['triceps', 'deltoids'] },
   // Ombro posterior antes de "voador"/"crucifixo" (peito)
   {
     match: ['crucifixo inverso', 'voador inverso', 'peck deck invertido', 'face pull'],
@@ -93,7 +93,7 @@ const RULES: Rule[] = [
   // Core
   { match: ['prancha'], primary: ['abs'], secondary: ['obliques', 'deltoids'] },
   { match: ['rotacao de tronco', 'obliquo', 'russian twist'], primary: ['obliques'], secondary: ['abs'] },
-  { match: ['abdominal', 'crunch', 'abdomen'], primary: ['abs'], secondary: ['obliques'] },
+  { match: ['abdominal', 'crunch', 'abdomen', 'abs '], primary: ['abs'], secondary: ['obliques'] },
 ];
 
 function normalize(s: string): string {

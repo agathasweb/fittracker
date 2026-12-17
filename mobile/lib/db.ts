@@ -421,6 +421,16 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX idx_wcardio_session ON workout_session_cardio(session_id);
     `,
   },
+  {
+    // Whey novo do Gutto (rótulo, 16/12/2026): 40 g (2 dosadores) = 29 g de proteína → 14,5 g por
+    // dosador. Só o perfil dele e só se a fonte ainda estiver com o valor do whey anterior.
+    version: 17,
+    sql: `
+      UPDATE protein_sources SET portion = '1 dosador (20 g)', protein_g = 14.5
+       WHERE lower(name) LIKE 'whey%' AND mode = 'unidades' AND protein_g = 10.5
+         AND user_id IN (SELECT id FROM users WHERE lower(email) = 'webmaster@agathas.com.br');
+    `,
+  },
 ];
 
 async function applyMigrations(db: SQLite.SQLiteDatabase) {

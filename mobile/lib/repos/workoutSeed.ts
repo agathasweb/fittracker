@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  archiveTemplate,
   createTemplate,
   deleteTemplate,
   listTemplates,
@@ -29,6 +30,9 @@ import {
  * semana) e bloco de abdominal pesado 3x/semana (Seg, Qua, Sex), com carga e na faixa de hipertrofia.
  * O cardio fica na observação (é registrado em "Cardio de hoje", com kcal própria) e não como
  * exercício, pra não ser contado duas vezes na estimativa de kcal da musculação.
+ * v8 (dez/2026, só o Gutto): 4 treinos superior/inferior (Seg, Ter, Qui, Sex), costas 2x/semana, cardio
+ * de 20 min depois da musculação. Usa os nomes das máquinas da academia dele, pra manter a última carga.
+ * O antigo treino E é arquivado (MODELOS_APOSENTADOS), não apagado.
  */
 
 type ModeloExemplo = {
@@ -45,7 +49,7 @@ type ModeloExemplo = {
 
 /** Versão do plano de cada pessoa: mudar só a de quem teve o plano alterado. */
 const PLAN_VERSION: Record<string, number> = {
-  'webmaster@agathas.com.br': 7,
+  'webmaster@agathas.com.br': 8,
   'juliabonfimgouvea@agathas.com.br': 5,
 };
 /** Até a v2 os exercícios eram outros (afundo, stiff etc.): quem vem de lá recebe a lista nova. */
@@ -54,12 +58,10 @@ const versionKey = (userId: number) => `@fittracker/workout_plan_version/${userI
 
 const CADENCIA = 'Subida 1–2 s, descida 3–4 s. Solte o ar no esforço — não prenda a respiração.';
 const PROGRESSAO =
-  'Pare 1–3 reps antes da falha. Bateu o topo da faixa em todas as séries? Suba 2,5–5% de carga e volte ao piso.';
+  'Termine cada série quando só daria para fazer mais 1 ou 2 reps. Bateu o topo da faixa em todas as séries? Suba 2,5–5% de carga e volte ao piso.';
 const DESCANSO = 'Descanso: 2–3 min nos compostos, 60–90 s nos isolados.';
 const CARDIO_GUTTO =
-  'CARDIO 30–40 min TODO DIA (inclusive sábado e domingo): esteira inclinada, bike ou elíptico, num ritmo em que dá pra falar frases curtas. Depois da musculação ou em outro horário; registre em "Cardio de hoje". + 8–10 mil passos/dia.';
-const ABS_PESADO =
-  'ABS pesado (3x/semana: Seg, Qua, Sex): carga de verdade, 8–15 reps até 1–2 da falha, descida lenta; bateu o topo da faixa, sobe a carga. Lombar sempre apoiada.';
+  'CARDIO: 20 min moderado DEPOIS da musculação (esteira inclinada, bike ou elíptico, dando pra falar frases curtas). Lance dentro do treino. Quarta e sábado: caminhada leve de 30–40 min ou descanso.';
 const JULIA =
   'Técnica antes de carga; pare com 2–3 reps sobrando, nunca até a falha. Joelho alinhado com o pé. Dor no joelho acima de 3/10 = tira o exercício. Sempre com o pai ou o professor por perto.';
 const AQUECIMENTO_JULIA: NewTemplateExercise = {
@@ -76,89 +78,69 @@ const AQUECIMENTO_JULIA: NewTemplateExercise = {
  * grupos, versão leve (AAP/NSCA/UKSCA para adolescentes), glúteo médio 2x/semana pelo joelho.
  */
 const PLANOS: Record<string, ModeloExemplo[]> = {
-  // ── Gutto — v6 (dez/2026): divisão pedida por ele, Seg a Sex ──
+  // ── Gutto — v8 (dez/2026): superior/inferior, 4x/semana ──
   'webmaster@agathas.com.br': [
     {
-      name: 'A — Segunda · Peito e Bíceps',
+      name: 'A — Segunda · Superior A (peito e costas)',
       nomeAnterior: 'A — Segunda · Peito e Bíceps',
       nomesMaisAntigos: ['B — Terça · Superior A (peito)', 'B — Terça · Peito, Ombro e Tríceps', 'A — Segunda · Peito, Ombro e Tríceps'],
       trocarExercicios: true,
-      notes: `${CARDIO_GUTTO} Peito e bíceps 1 — pesado nos livres + ABS. Aquecer 5 min. ${ABS_PESADO} ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
+      notes: `Peito e costas com o mesmo volume. Aquecer 5 min. ${CARDIO_GUTTO} ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
       exercises: [
-        { name: 'Supino reto com halteres', target_sets: 4, target_reps: '6–10', notes: 'Descer até alongar o peito. Escápulas encaixadas.' },
-        { name: 'Supino inclinado com halteres', target_sets: 3, target_reps: '8–12', notes: 'Parte superior do peito. Pode ser na máquina inclinada.' },
-        { name: 'Voador (peck deck)', target_sets: 3, target_reps: '12–15', notes: 'Abrir até alongar o peito, cotovelos levemente dobrados.' },
-        { name: 'Elevação lateral com halteres', target_sets: 3, target_reps: '12–15', notes: 'Ombro lateral. Sem balançar o tronco.' },
-        { name: 'Rosca direta barra W', target_sets: 3, target_reps: '8–12', notes: 'Sem jogar o corpo. Pode ser na polia.' },
-        { name: 'Rosca inclinada com halteres', target_sets: 3, target_reps: '10–12', notes: 'Banco a 45–60°, braços pendurados atrás do tronco.' },
-        { name: 'Abdominal na polia ajoelhado (corda)', target_sets: 4, target_reps: '10–12', notes: 'ABS pesado. Quadril parado, enrolar a coluna levando o peito ao quadril. Carga alta.' },
-        { name: 'Elevação de pernas na cadeira romana', target_sets: 3, target_reps: '10–15', notes: 'Costas no encosto, subir os joelhos acima do quadril e enrolar a pelve. Ficou fácil: halter entre os pés.' },
-        { name: 'Rotação de tronco na máquina', target_sets: 3, target_reps: '10–12 cada lado', notes: 'Oblíquos. Controlado, sem embalo.' },
+        { name: 'Chess Press Vertical', target_sets: 3, target_reps: '8–12', notes: 'Escápulas encaixadas, descer até alongar o peito.' },
+        { name: 'Puxada alta frente (pulldown)', target_sets: 3, target_reps: '8–12', notes: 'Puxar até o queixo. Nunca atrás da nuca.' },
+        { name: 'Incline Chess Press', target_sets: 3, target_reps: '8–12', notes: 'Parte superior do peito.' },
+        { name: 'Remada sentada máquina', target_sets: 3, target_reps: '8–12', notes: 'Tronco firme, puxar com as costas.' },
+        { name: 'Elevação lateral com halteres', target_sets: 2, target_reps: '12–15', notes: 'Ombro lateral. Sem balançar o tronco.' },
+        { name: 'Rosca - Camber Curl', target_sets: 2, target_reps: '8–12', notes: 'Descer devagar até quase estender o braço.' },
+        { name: 'Tríceps na polia com corda', target_sets: 2, target_reps: '10–12', notes: 'Cotovelos colados ao corpo.' },
       ],
     },
     {
-      name: 'B — Terça · Leg frente (quadríceps)',
+      name: 'B — Terça · Inferior A (quadríceps)',
       nomeAnterior: 'B — Terça · Leg frente (quadríceps)',
       nomesMaisAntigos: ['A — Segunda · Inferior A (quadríceps)', 'A — Segunda · Quadríceps, Adutores e Panturrilha', 'B — Terça · Quadríceps, Adutores e Panturrilha'],
       trocarExercicios: true,
-      notes: `${CARDIO_GUTTO} Pernas — frente. Lombar sempre apoiada. Cardio de baixo impacto hoje (bike ou elíptico). ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
+      notes: `Pernas (frente) e abdômen. Lombar sempre apoiada. ${CARDIO_GUTTO} ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
       exercises: [
-        { name: 'Leg press 45°', target_sets: 4, target_reps: '8–10', notes: 'Não tirar o quadril do banco na descida.' },
-        { name: 'Agachamento no Smith', target_sets: 3, target_reps: '8–10', notes: 'Coluna neutra. Alternativa: hack com lombar apoiada.' },
-        { name: 'Cadeira extensora', target_sets: 4, target_reps: '12–15', notes: 'Pausa de 1 s com a perna estendida.' },
-        { name: 'Cadeira adutora', target_sets: 3, target_reps: '12–15', notes: '' },
+        { name: 'Leg press 45°', target_sets: 4, target_reps: '8–12', notes: 'Não tirar o quadril do banco na descida.' },
+        { name: 'Cadeira extensora', target_sets: 3, target_reps: '10–15', notes: 'Pausa de 1 s com a perna estendida.' },
+        { name: 'Cadeira flexora', target_sets: 3, target_reps: '10–15', notes: 'Quadril encaixado, volta lenta.' },
+        { name: 'Cadeira adutora', target_sets: 2, target_reps: '12–15', notes: '' },
         { name: 'Panturrilha em pé (máquina)', target_sets: 3, target_reps: '10–15', notes: 'Amplitude total, pausa de 1 s embaixo.' },
-        { name: 'Pallof press na polia', target_sets: 2, target_reps: '10 cada lado', notes: 'Core anti-rotação: braços estendidos, tronco não gira.' },
+        { name: 'Abdominal na máquina (crunch) pesado', target_sets: 3, target_reps: '8–12', notes: 'Pausa de 1 s contraído, volta em 3 s.' },
       ],
     },
     {
-      name: 'C — Quarta · Costas e Tríceps',
+      name: 'C — Quinta · Superior B (costas e peito)',
       nomeAnterior: 'C — Quarta · Costas e Tríceps',
       nomesMaisAntigos: ['D — Quinta · Superior B (costas e braços)', 'D — Quinta · Costas, Bíceps e Posterior de ombro', 'C — Quarta · Costas, Bíceps e Posterior de ombro'],
       trocarExercicios: true,
-      notes: `${CARDIO_GUTTO} Costas e tríceps + ABS. Lombar neutra nas remadas. ${ABS_PESADO} ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
+      notes: `Começa pelas costas. Lombar neutra nas remadas. Aquecer 5 min. ${CARDIO_GUTTO} ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
       exercises: [
-        { name: 'Puxada alta frente (pulldown)', target_sets: 4, target_reps: '8–12', notes: 'Puxar até o queixo. Nunca atrás da nuca.' },
-        { name: 'Remada sentada máquina', target_sets: 3, target_reps: '8–12', notes: 'Tronco firme, puxar com as costas.' },
         { name: 'Remada unilateral com halter', target_sets: 3, target_reps: '8–12 cada lado', notes: 'Joelho e mão apoiados no banco, lombar neutra.' },
-        { name: 'Crucifixo inverso (peck deck invertido)', target_sets: 3, target_reps: '12–15', notes: 'Posterior de ombro e postura.' },
-        { name: 'Tríceps na polia com corda', target_sets: 3, target_reps: '10–12', notes: 'Cotovelos colados ao corpo.' },
-        { name: 'Tríceps francês na polia', target_sets: 3, target_reps: '10–12', notes: 'Acima da cabeça: tríceps alongado cresce mais.' },
-        { name: 'Abdominal na máquina (crunch) pesado', target_sets: 4, target_reps: '8–12', notes: 'ABS pesado. Carga alta, pausa de 1 s contraído, volta em 3 s.' },
-        { name: 'Lenhador na polia (alto para baixo)', target_sets: 3, target_reps: '10–12 cada lado', notes: 'Oblíquos. Gira o tronco com os braços firmes, quadril estável.' },
-        { name: 'Elevação de pernas na cadeira romana', target_sets: 3, target_reps: '12–15', notes: 'Costas no encosto. Com halter entre os pés quando passar de 15.' },
+        { name: 'MultiPress Deitado', target_sets: 3, target_reps: '8–12', notes: 'Descer controlado, escápulas encaixadas.' },
+        { name: 'Puxada alta frente (pulldown)', target_sets: 3, target_reps: '10–12', notes: 'Puxar até o queixo, segurar 1 s.' },
+        { name: 'Voador (peck deck)', target_sets: 3, target_reps: '10–15', notes: 'Abrir até alongar o peito.' },
+        { name: 'Crucifixo inverso (peck deck invertido)', target_sets: 2, target_reps: '12–15', notes: 'Posterior de ombro e postura.' },
+        { name: 'Biceps Polia', target_sets: 2, target_reps: '10–15', notes: '' },
+        { name: 'Tríceps francês na polia', target_sets: 2, target_reps: '10–12', notes: 'Acima da cabeça, alongando bem.' },
       ],
     },
     {
-      name: 'D — Quinta · Leg posterior (posterior e glúteo)',
+      name: 'D — Sexta · Inferior B (posterior e glúteo)',
       nomeAnterior: 'D — Quinta · Leg posterior (posterior e glúteo)',
       nomesMaisAntigos: ['C — Quarta · Inferior B (posterior e glúteo)', 'C — Quarta · Posterior de coxa, Glúteo e Panturrilha', 'D — Quinta · Posterior de coxa, Glúteo e Panturrilha'],
       trocarExercicios: true,
-      notes: `${CARDIO_GUTTO} Pernas — posterior. Lombar sempre apoiada (stiff só na máquina). Abdominal descansa hoje. Cardio de baixo impacto (bike ou elíptico). ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
+      notes: `Pernas (posterior), glúteo e abdômen. Lombar sempre apoiada. ${CARDIO_GUTTO} ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
       exercises: [
-        { name: 'Cadeira flexora', target_sets: 4, target_reps: '8–12', notes: 'Sentado, quadril encaixado: trabalha o posterior alongado.' },
-        { name: 'Mesa flexora', target_sets: 3, target_reps: '10–12', notes: 'Quadril colado no banco.' },
-        { name: 'Glúteo na máquina (coice)', target_sets: 3, target_reps: '8–12 cada perna', notes: 'Tronco apoiado, sem arquear a lombar.' },
+        { name: 'Cadeira flexora', target_sets: 4, target_reps: '8–12', notes: 'Quadril encaixado.' },
         { name: 'Leg press 45° — pés altos', target_sets: 3, target_reps: '10–12', notes: 'Pés no alto da plataforma: mais glúteo e posterior.' },
-        { name: 'Cadeira abdutora', target_sets: 2, target_reps: '15', notes: '' },
+        { name: 'Mesa flexora', target_sets: 3, target_reps: '8–12', notes: 'Quadril colado no banco.' },
+        { name: 'Cadeira extensora', target_sets: 2, target_reps: '10–15', notes: '' },
+        { name: 'Cadeira abdutora', target_sets: 2, target_reps: '12–15', notes: '' },
         { name: 'Panturrilha sentado (máquina)', target_sets: 3, target_reps: '12–15', notes: '' },
-      ],
-    },
-    {
-      name: 'E — Sexta · Peito e Bíceps (máquinas)',
-      nomeAnterior: 'E — Sexta · Peito e Bíceps (máquinas)',
-      trocarExercicios: true,
-      notes: `${CARDIO_GUTTO} Peito e bíceps 2 — ângulos diferentes da segunda, mais máquina e polia + ABS. ${ABS_PESADO} ${PROGRESSAO} ${DESCANSO} ${CADENCIA}`,
-      exercises: [
-        { name: 'Supino reto máquina (chest press)', target_sets: 4, target_reps: '8–12', notes: 'Segundo estímulo de peito na semana.' },
-        { name: 'Supino inclinado máquina', target_sets: 3, target_reps: '8–12', notes: 'Parte superior do peito.' },
-        { name: 'Crossover na polia', target_sets: 3, target_reps: '12–15', notes: 'Polia alta ou média, cruzar as mãos à frente do peito.' },
-        { name: 'Elevação lateral na polia', target_sets: 3, target_reps: '12–15', notes: 'Um braço por vez, cabo passando atrás do corpo.' },
-        { name: 'Rosca martelo com halteres', target_sets: 3, target_reps: '10–12', notes: 'Bíceps e antebraço.' },
-        { name: 'Rosca Scott máquina', target_sets: 3, target_reps: '10–12', notes: 'Descer devagar até quase estender o braço.' },
-        { name: 'Abdominal na polia ajoelhado (corda)', target_sets: 4, target_reps: '10–12', notes: 'ABS pesado. Tenta superar a carga de segunda.' },
-        { name: 'Elevação de pernas na cadeira romana', target_sets: 3, target_reps: '10–15', notes: 'Com halter entre os pés se já passar de 15.' },
-        { name: 'Pallof press na polia (pesado)', target_sets: 3, target_reps: '10 cada lado', notes: 'Core anti-rotação com carga alta: braços estendidos 2 s, tronco não gira.' },
+        { name: 'ABS 45°', target_sets: 2, target_reps: '10–15', notes: 'Movimento lento, sem puxar o pescoço.' },
       ],
     },
   ],
@@ -233,6 +215,11 @@ const PLANOS: Record<string, ModeloExemplo[]> = {
   ],
 };
 
+/** Modelos semeados que saíram do plano: arquivados (o usuário pode restaurar). */
+const MODELOS_APOSENTADOS: Record<string, string[]> = {
+  'webmaster@agathas.com.br': ['E — Sexta · Peito e Bíceps (máquinas)'],
+};
+
 /** Nomes dos modelos da v1 (A/B/C) — removidos ao migrar pra v2. */
 const PLANOS_V1: Record<string, string[]> = {
   'webmaster@agathas.com.br': [
@@ -283,8 +270,10 @@ async function semear(userId: number, email: string): Promise<boolean> {
   // Arquivados entram: senão uma versão nova do plano recriaria o modelo que o usuário arquivou.
   const existentes = await listTemplates(userId, { incluirArquivados: true });
   const v1 = new Set(PLANOS_V1[key] ?? []);
+  const aposentados = new Set(MODELOS_APOSENTADOS[key] ?? []);
   for (const t of existentes) {
     if (v1.has(t.name)) await deleteTemplate(t.id);
+    else if (aposentados.has(t.name) && !t.archived_at) await archiveTemplate(t.id);
   }
 
   for (const [posicao, t] of plano.entries()) {
