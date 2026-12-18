@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
@@ -52,9 +53,27 @@ import {
   updateSet,
 } from '../../lib/repos/workoutSessions';
 import { forgetOpenWorkout, rememberOpenWorkout } from '../../lib/openWorkout';
+import { getTemplateFull } from '../../lib/repos/workoutTemplates';
 import { colors, radius, spacing } from '../../lib/theme';
 import { useSheetBottomPadding } from '../../lib/safeArea';
-import { SessionCardio, WorkoutSessionFull, WorkoutSessionSet } from '../../lib/types';
+import {
+  SessionCardio,
+  WorkoutSessionFull,
+  WorkoutSessionSet,
+  WorkoutTemplateFull,
+} from '../../lib/types';
+
+/** Dicas do modelo (meta de séries/reps e explicação) ligadas ou não; vale para todos os treinos. */
+const DICAS_KEY = '@fittracker/workout_tips_hidden';
+
+/** "3 séries × 8–12 reps" a partir da meta do modelo. */
+function metaTexto(sets: number, reps: string | null): string {
+  const r = reps?.trim();
+  const serie = `${sets} série${sets === 1 ? '' : 's'}`;
+  if (!r) return serie;
+  // Reps que já trazem unidade ("8 min", "30–45 s", "12 cada perna") não ganham "reps".
+  return /^[\d–\-\s]+$/.test(r) ? `${serie} × ${r} reps` : `${serie} × ${r}`;
+}
 
 const fmtKg = (n: number) => String(n).replace('.', ',');
 const fmtDia = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -116,10 +135,26 @@ export default function WorkoutSessionScreen() {
   const [cardioForm, setCardioForm] = useState<CardioForm>(CARDIO_FORM_VAZIO);
   const [cardioErr, setCardioErr] = useState<Record<string, string>>({});
   const sheetBottom = useSheetBottomPadding();
+  /** Modelo de onde o treino veio: dá a meta e a explicação de cada exercício. */
+  const [modelo, setModelo] = useState<WorkoutTemplateFull | null>(null);
+  const [dicasOcultas, setDicasOcultas] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem(DICAS_KEY)
+      .then((v) => setDicasOcultas(v === '1'))
+      .catch(() => {});
+  }, []);
+
+  function alternarDicas() {
+    const novo = !dicasOcultas;
+    setDicasOcultas(novo);
+    AsyncStorage.setItem(DICAS_KEY, novo ? '1' : '0').catch(() => {});
+  }
 
   const load = useCallback(async () => {
     const s = await getSessionFull(sessionId);
     setSession(s);
+    setModelo(s?.template_id ? await getTemplateFull(s.template_id) : null);
     setLast(await lastPerformances(sessionId));
     setSync(await templateSyncInfo(sessionId));
     setLoading(false);
@@ -478,6 +513,19 @@ export default function WorkoutSessionScreen() {
           )}
         </Card>
 
+        {modelo && (modelo.notes?.trim() || modelo.exercises.length > 0) && (
+          <Card>
+            <Pressable onPress={alternarDicas} hitSlop={8} style={styles.dicasHead}>
+              <Ionicons name="information-circle-outline" size={16} color={colors.danger} />
+              <Text style={styles.dicasTitulo}>Como fazer este treino</Text>
+              <Text style={styles.dicasToggle}>{dicasOcultas ? 'Mostrar dicas' : 'Ocultar dicas'}</Text>
+            </Pressable>
+            {!dicasOcultas && !!modelo.notes?.trim() && (
+              <Text style={styles.dicasTexto}>{modelo.notes.trim()}</Text>
+            )}
+          </Card>
+        )}
+
         {sync.status !== 'igual' && session.exercises.length > 0 && (
           <Card>
             <Text style={styles.syncTxt}>
@@ -495,7 +543,9 @@ export default function WorkoutSessionScreen() {
           </Card>
         )}
 
-        {session.exercises.map((ex) => (
+        {session.exercises.map((ex) => {
+          const meta = modelo?.exercises.find((m) => m.name === ex.name);
+          return (
           <Card key={`${ex.position}-${ex.name}`}>
             <View style={styles.exHeader}>
               <Text style={[styles.exName, { flex: 1, marginBottom: 0 }]}>{ex.name}</Text>
@@ -504,6 +554,13 @@ export default function WorkoutSessionScreen() {
                 <Ionicons name="ellipsis-vertical" size={18} color={colors.textMuted} />
               </Pressable>
             </View>
+
+            {meta && !dicasOcultas && (
+              <Text style={styles.exDica}>
+                <Text style={styles.exMeta}>Meta: {metaTexto(meta.target_sets, meta.target_reps)}</Text>
+                {meta.notes?.trim() ? `. ${meta.notes.trim()}` : ''}
+              </Text>
+            )}
 
             <View style={styles.headerRow}>
               <Text style={[styles.colHead, styles.colSet]}>Série</Text>
@@ -574,7 +631,8 @@ export default function WorkoutSessionScreen() {
               <Text style={styles.addSetTxt}>Adicionar série</Text>
             </Pressable>
           </Card>
-        ))}
+          );
+        })}
 
         {session.exercises.length === 0 && (
           <Card>
@@ -738,6 +796,12 @@ const styles = StyleSheet.create({
   lastVals: { color: colors.primary, fontWeight: '700' },
   exHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
   exMenu: { paddingLeft: 2 },
+  exDica: { color: colors.danger, fontSize: 12, lineHeight: 17, marginBottom: spacing.sm },
+  exMeta: { fontWeight: '700' },
+  dicasHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dicasTitulo: { flex: 1, color: colors.danger, fontWeight: '700', fontSize: 13 },
+  dicasToggle: { color: colors.textMuted, fontSize: 12 },
+  dicasTexto: { color: colors.danger, fontSize: 12, lineHeight: 18, marginTop: spacing.sm },
   addEx: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: colors.border, borderStyle: 'dashed',

@@ -35,6 +35,8 @@ import {
  * O antigo treino E é arquivado (MODELOS_APOSENTADOS), não apagado.
  * v9 (18/12/2026, só o Gutto): só a observação — quarta de descanso, sábado e domingo cardio leve +
  * abdominal. A lista de exercícios da v8 é mantida (EXERCICIOS_MUDARAM_NA).
+ * v10 (18/12/2026, só o Gutto): treino novo "E — Sáb/Dom" com o cardio leve e 4 séries de abdominal
+ * moderado. Os quatro treinos da semana ficam como estão.
  */
 
 type ModeloExemplo = {
@@ -51,7 +53,7 @@ type ModeloExemplo = {
 
 /** Versão do plano de cada pessoa: mudar só a de quem teve o plano alterado. */
 const PLAN_VERSION: Record<string, number> = {
-  'webmaster@agathas.com.br': 9,
+  'webmaster@agathas.com.br': 10,
   'juliabonfimgouvea@agathas.com.br': 5,
 };
 /**
@@ -151,6 +153,17 @@ const PLANOS: Record<string, ModeloExemplo[]> = {
         { name: 'Cadeira abdutora', target_sets: 2, target_reps: '12–15', notes: '' },
         { name: 'Panturrilha sentado (máquina)', target_sets: 3, target_reps: '12–15', notes: '' },
         { name: 'ABS 45°', target_sets: 2, target_reps: '10–15', notes: 'Movimento lento, sem puxar o pescoço.' },
+      ],
+    },
+    {
+      name: 'E — Sáb/Dom · Cardio leve + Abdominal',
+      nomeAnterior: 'E — Sáb/Dom · Cardio leve + Abdominal',
+      notes:
+        'Sem musculação. Primeiro o CARDIO: 30–45 min de caminhada ou esteira inclinada leve, num ritmo em que dá pra conversar. Lance em "Cardio", no fim desta tela. Depois o ABDOMINAL: 4 séries no total, parando com 2–3 reps sobrando. Ainda dolorido do dia anterior? Faça só o cardio. Abdominal fortalece, mas não queima a gordura da barriga: quem faz isso é a dieta.',
+      exercises: [
+        { name: 'Abdominal na máquina (crunch)', target_sets: 2, target_reps: '10–15', notes: 'Carga moderada, menor que a de terça. Pausa de 1 s contraído, volta em 3 s.' },
+        { name: 'Elevação de joelhos na paralela (com encosto)', target_sets: 1, target_reps: '10–15', notes: 'Costas coladas no encosto, sobe os joelhos sem balançar o corpo.' },
+        { name: 'Prancha frontal', target_sets: 1, target_reps: '30–45 s', notes: 'Corpo reto, contrai abdômen e glúteo. Não deixe o quadril cair.' },
       ],
     },
   ],
