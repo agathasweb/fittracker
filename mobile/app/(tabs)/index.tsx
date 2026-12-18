@@ -4,6 +4,7 @@ import { ptBR } from 'date-fns/locale';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,6 +19,8 @@ import { ageFromBirth, formatTime, tmb, todayISO } from '../../lib/format';
 import { listFavoriteBottles } from '../../lib/repos/bottles';
 import { addEntry, sumMlOfDay } from '../../lib/repos/hydration';
 import {
+  deleteIntake,
+  listIntakesOfDay,
   listMedications,
   MedicationWithToday,
   parseReminderDays,
@@ -85,6 +88,26 @@ export default function HojeScreen() {
   async function takeSupp(m: MedicationWithToday) {
     await recordIntake(m.id);
     await load();
+  }
+
+  // Desfaz uma tomada lançada por engano: toque num horário já marcado apaga a
+  // tomada mais recente de hoje desse suplemento (o alarme nativo lê o mesmo
+  // banco, então volta a tocar no próximo horário pendente).
+  async function untakeSupp(m: MedicationWithToday) {
+    const intakes = await listIntakesOfDay(m.id, todayISO());
+    const last = intakes[0]; // vem ordenado da mais recente pra mais antiga
+    if (!last) return;
+    Alert.alert('Desmarcar tomada', `Apagar a tomada de ${m.name} das ${formatTime(last.taken_at)}?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Desmarcar',
+        style: 'destructive',
+        onPress: async () => {
+          await deleteIntake(last.id);
+          await load();
+        },
+      },
+    ]);
   }
 
   if (!user) return null;
@@ -222,8 +245,10 @@ export default function HojeScreen() {
                 <Text style={styles.suppName}>{med.name}</Text>
                 <View style={styles.timesWrap}>
                   {statuses.map((s) => (
-                    <View
+                    <Pressable
                       key={s.time}
+                      onPress={() => (s.taken ? untakeSupp(med) : takeSupp(med))}
+                      hitSlop={4}
                       style={[styles.timeChip, s.taken && styles.timeChipTaken]}
                     >
                       {s.taken && (
@@ -234,7 +259,7 @@ export default function HojeScreen() {
                       >
                         {s.time}
                       </Text>
-                    </View>
+                    </Pressable>
                   ))}
                 </View>
               </View>

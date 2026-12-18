@@ -33,6 +33,8 @@ import {
  * v8 (dez/2026, só o Gutto): 4 treinos superior/inferior (Seg, Ter, Qui, Sex), costas 2x/semana, cardio
  * de 20 min depois da musculação. Usa os nomes das máquinas da academia dele, pra manter a última carga.
  * O antigo treino E é arquivado (MODELOS_APOSENTADOS), não apagado.
+ * v9 (18/12/2026, só o Gutto): só a observação — quarta de descanso, sábado e domingo cardio leve +
+ * abdominal. A lista de exercícios da v8 é mantida (EXERCICIOS_MUDARAM_NA).
  */
 
 type ModeloExemplo = {
@@ -49,6 +51,14 @@ type ModeloExemplo = {
 
 /** Versão do plano de cada pessoa: mudar só a de quem teve o plano alterado. */
 const PLAN_VERSION: Record<string, number> = {
+  'webmaster@agathas.com.br': 9,
+  'juliabonfimgouvea@agathas.com.br': 5,
+};
+/**
+ * Última versão em que a LISTA de exercícios de cada pessoa mudou. Uma versão nova só de texto
+ * (observação) não refaz a lista de quem já passou desta versão, pra não perder edições do aparelho.
+ */
+const EXERCICIOS_MUDARAM_NA: Record<string, number> = {
   'webmaster@agathas.com.br': 8,
   'juliabonfimgouvea@agathas.com.br': 5,
 };
@@ -61,7 +71,7 @@ const PROGRESSAO =
   'Termine cada série quando só daria para fazer mais 1 ou 2 reps. Bateu o topo da faixa em todas as séries? Suba 2,5–5% de carga e volte ao piso.';
 const DESCANSO = 'Descanso: 2–3 min nos compostos, 60–90 s nos isolados.';
 const CARDIO_GUTTO =
-  'CARDIO: 20 min moderado DEPOIS da musculação (esteira inclinada, bike ou elíptico, dando pra falar frases curtas). Lance dentro do treino. Quarta e sábado: caminhada leve de 30–40 min ou descanso.';
+  'CARDIO: 20 min moderado DEPOIS da musculação (esteira inclinada, bike ou elíptico, dando pra falar frases curtas). Lance dentro do treino. Quarta: descanso (caminhada leve opcional). Sábado e domingo: 30–45 min de caminhada ou esteira inclinada leve + abdominal (3–4 séries), sem musculação.';
 const JULIA =
   'Técnica antes de carga; pare com 2–3 reps sobrando, nunca até a falha. Joelho alinhado com o pé. Dor no joelho acima de 3/10 = tira o exercício. Sempre com o pai ou o professor por perto.';
 const AQUECIMENTO_JULIA: NewTemplateExercise = {
@@ -285,7 +295,8 @@ async function semear(userId: number, email: string): Promise<boolean> {
       id = await createTemplate(userId, t.name, t.exercises, t.notes);
     } else {
       id = atual.id;
-      if (t.trocarExercicios || versao <= ULTIMA_VERSAO_COM_OUTROS_EXERCICIOS) {
+      const listaMudou = t.trocarExercicios && versao < (EXERCICIOS_MUDARAM_NA[key] ?? alvo);
+      if (listaMudou || versao <= ULTIMA_VERSAO_COM_OUTROS_EXERCICIOS) {
         await updateTemplate(id, t.name, t.exercises, t.notes);
       }
     }
